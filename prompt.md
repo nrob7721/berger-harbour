@@ -68,6 +68,7 @@ Berger Houseboats hires out 14 house boats and 5 BBQ boats.
 | **Secondary mobile** | An optional mobile number held on a **booking**, not on the customer: usually a second person travelling or a contact for that stay. Staff enter it, and changing it affects only that booking (§7.3). |
 | **Small screen** | A booking app viewport at most **768px** wide. It is the booking app's only breakpoint; wider viewports, including the WordPress modal, use the desktop layout (§11.2). |
 | **Step action bar** | The bar fixed to the bottom of a small screen on the Dates & boat, Your details, Add-ons and Summary steps. It holds the step's buttons and, on Dates & boat and Add-ons, the selected boat and the price (§11.2). |
+| **Maintenance mode** | A switch on the booking app's Pages project (`MAINTENANCE_MODE`, §11.3). While it is on, every page of the booking app is replaced by a maintenance page and `/api/*` answers `503`; the admin app, webhooks and jobs are unaffected. It is unrelated to **Unavailability**, which makes one boat unbookable. |
 
 **Overlap rules.** Every overlap check in the system compares **nights**:
 - Booking vs booking: `a.Start < b.End && b.Start < a.End`.
@@ -136,6 +137,7 @@ All dates are **Australia/Sydney local dates**. "Today" always means today in Au
 41. The booking app's **progress steps are clickable.** A customer can go back to any earlier step, and forward to any step up to the furthest reached; a forward jump repeats each step's checks on the way (§11.2).
 42. **On a small screen** (≤ 768px, the booking app's only breakpoint) the steps before Payment keep their buttons in a **step action bar** fixed to the bottom of the screen. On Dates & boat it also shows the selected boat and the Base hire rate, and the boat cards open from it in an expander; on Add-ons it shows the Booking price. Wider screens and the WordPress modal use the two-column desktop layout with no bar (§11.2).
 43. **The type of stay starts unselected.** Until the customer picks one, the calendar is covered by an inert overlay, so the customer chooses how long they stay before looking at dates (§11.2).
+44. **Maintenance mode is a permanent switch on the booking app** (§11.3). When it is on, customers see a friendly maintenance page that tells them to call or email to book, instead of the app (or a DNS or hosting error). It covers the booking app only, so staff keep working in the admin app and Stripe webhooks and jobs keep running. It is toggled by a GitHub Environment variable and a frontend redeploy, not at runtime. Production is deployed with it **on** until go-live (§16).
 
 ## 5. Architecture overview
 
@@ -164,6 +166,7 @@ External: Stripe (payments), Gmail SMTP (email), Cloudflare Turnstile (bot prote
   This avoids Cloud Run custom domain mapping and lets the frontends call APIs same-origin.
 - **CORS:** both APIs only allow their own frontend origin (`https://bookings.bergerhouseboats.com.au` and `https://berger-admin.pages.dev` respectively; `https://berger-booking-dev.pages.dev` and `https://berger-admin-dev.pages.dev` in dev). The origin has no default in code: a service without one refuses to start, so an environment can never fall back to another environment's frontend. There are no wildcard origins and credentials are not allowed cross-origin. Since traffic is proxied same-origin, CORS is defence in depth.
 - **Instances:** `public-api` runs with `max-instances=1`, `admin-api` with `max-instances=2`. At the expected scale (about 1000 bookings a year, one staff user at a time) one public instance is enough, and the per-IP rate limiter (§8) keeps its state in memory, so it is only exact on a single instance.
+- **Maintenance mode:** a Pages Function middleware on the booking project can replace the whole app with a maintenance page (§11.3). It never touches Cloud Run, the admin app, webhooks or jobs.
 - **Cold starts:** both services run with `min-instances=0` and are published with ReadyToRun. There is no separate "wake-up" endpoint. The booking app calls `GET /api/boats` (and `GET /api/boats/{slug}` for the requested boat) as soon as it loads, which wakes the service while a skeleton loader is shown.
 
 ## 6. Repository layout
@@ -190,7 +193,7 @@ External: Stripe (payments), Gmail SMTP (email), Cloudflare Turnstile (bot prote
 Directory.Build.props  .editorconfig  stylecop.json   # analyzer rules (§7.9)
 /web
   shared/        # components, lib (http client, generated API types), utils, styles (§6.1)
-  booking/       # React app (Bulletproof structure) + functions/api/[[path]].ts
+  booking/       # React app (Bulletproof structure) + functions/api/[[path]].ts + functions/_middleware.ts (maintenance mode, §11.3)
   admin/         # React app (Bulletproof structure) + functions/api/[[path]].ts
 /wordpress
   book-now-block.html             # the HTML block pasted into each boat page
@@ -792,7 +795,7 @@ Secrets are stored in each project's Secret Manager and injected as env vars:
 - `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `ADMIN_ALLOWED_EMAILS` (comma-separated)
 - `SCHEDULER_SERVICE_ACCOUNT_EMAIL`
 
-The frontends need the Stripe publishable key and the Turnstile site key at build time.
+The frontends need the Stripe publishable key and the Turnstile site key at build time. The booking Pages project also gets `MAINTENANCE_MODE`, `MAINTENANCE_CONTACT_PHONE` and `MAINTENANCE_CONTACT_EMAIL` as plain (non-secret) variables set at deploy from the GitHub Environment variables of the same names (§11.3, §14).
 
 ## 11. Customer booking app (`bookings.bergerhouseboats.com.au`)
 
@@ -1001,6 +1004,17 @@ The app is a single page with steps, in this order: **Dates & boat → Your deta
 
 Accessibility: keyboard-operable calendar (arrow keys, Enter), boat cards (toggle buttons: Tab, Enter/Space), progress steps and the boat expander (Esc closes it and focus returns to its toggle), visible focus, ARIA labels and live region for the selected period and boat, contrast AA.
 
+### 11.3 Maintenance mode
+A switch that replaces the booking app with a maintenance page while the system is being fixed, and keeps customers off a DNS or hosting error page before go-live.
+- **Flag and toggle:** `MAINTENANCE_MODE` (`true` turns it on; absent or anything else is off) is a variable of the booking Pages project, set at deploy from the GitHub Environment variable of the same name (`dev` and `production` each have their own). Pages variables only apply to a new deployment, so changing the switch means re-running the frontend deploy. There is no runtime toggle, KV store or admin screen. `Local` has no maintenance mode (Vite's dev server doesn't run Pages Functions).
+- **Middleware:** `web/booking/functions/_middleware.ts` runs before every request to the booking project. Off, it passes the request straight on. On:
+  - `/api/*` answers `503` with a ProblemDetails JSON body (title "Online bookings are temporarily unavailable for maintenance.") and `Retry-After: 3600`, so the app never half-loads and the API proxy is never called.
+  - Every other request (the app, `/pay/`, the Stripe return page and static assets) answers `503` with the maintenance page as `text/html`, `Retry-After: 3600` and `Cache-Control: no-store`. A `503` is used so that nothing caches or indexes the page.
+  - The generated responses carry the same security headers as `public/_headers` (the CSP with `frame-ancestors`, §11.1), because Pages `_headers` rules don't apply to Function responses. Both come from one shared constant so they cannot drift.
+- **The page:** one self-contained HTML document built by the middleware (inline CSS using the values of `shared/styles/tokens.css`, no JavaScript and no external requests), responsive and readable in the WordPress modal iframe and a mobile tab. It has no link back to WordPress and no Close button (the modal has its own). Text: "Online bookings are temporarily unavailable while we carry out maintenance. To book, please call {phone} or email {email}. We'll be back shortly." The phone is a `tel:` link and the email a `mailto:` link. The phone and email come from `MAINTENANCE_CONTACT_PHONE` and `MAINTENANCE_CONTACT_EMAIL` (GitHub Environment variables, e.g. `(07) 5524 3222` and `info@bergerhouseboats.com.au`). The page can't read Settings (it is static), so these are kept in step with Settings by hand. A missing value hides its half of the sentence; with both missing the page just asks customers to try again later. The `<title>` is "Online bookings unavailable".
+- **Not affected:** the admin app and its project, and everything that reaches Cloud Run directly (the Stripe webhook, the jobs endpoint). A customer who paid before maintenance began still gets their booking confirmed and emailed; if they follow the return link, they see the maintenance page.
+- **WordPress:** the block (§11.1) doesn't change. In maintenance mode the page loads in the modal iframe or the mobile tab like the app would.
+
 ## 12. Admin app (`berger-admin.pages.dev`)
 
 Behind Cloudflare Access. There is a top menu bar: **Bookings · Fleet · Customers · Settings**. The layout is desktop-first and usable on a tablet. All dates, times and timestamps follow the display format in §3. Boats are always listed in boat order (§7.3): highest Normal season Week rate first, then name. Saving, busy states and field validation follow §6.1: nothing is saved until the form's main button is pressed, buttons are disabled with progress while their request runs, and every field is validated when it loses focus.
@@ -1204,6 +1218,7 @@ Sections:
   - **`bergerhouseboats.com.au` DNS stays at `partnerconsole.net`** with WordPress and Google Workspace mail; it is not moved to Cloudflare. The only change is one CNAME, `bookings` → `berger-booking.pages.dev`, added at that host after the custom domain is added in the Pages project (Cloudflare supports custom subdomains on domains that are not Cloudflare zones; an apex domain would not work). Any CAA records must allow Cloudflare's certificate authorities. The Cloudflare account has no DNS zone: it is used for Pages, Access and Turnstile only. If Google's DKIM, SPF or DMARC records are missing, they are added at the existing DNS host. If the host cannot add a CNAME, fall back to buying a separate domain and adding it to Cloudflare (free plan).
   - Two Pages projects per environment. `berger-booking` has `bookings.bergerhouseboats.com.au` as its custom domain. `berger-admin` has **no custom domain** and is served at `https://berger-admin.pages.dev` (project name placeholder). Dev uses `berger-booking-dev` and `berger-admin-dev`, served only at their `pages.dev` addresses.
   - An Access application covering `berger-admin.pages.dev`, created through the Pages project's "Enable access policy" and edited to cover the production address rather than the preview wildcard. Google Workspace IdP. Policy: include emails in the allow-list, **require** country AU. Customers are never put behind Access. Dev has its own Access application on `berger-admin-dev.pages.dev`, set up the same way.
+  - The booking Pages project runs the maintenance mode middleware (§11.3). The `bookings` CNAME and the custom domain are set up first (§16 step 1) and stay in place permanently, so customers get the maintenance page, never a DNS failure, while the app is not ready or is being fixed.
   - A Turnstile widget for `bookings.bergerhouseboats.com.au`, and a separate one for `berger-booking-dev.pages.dev`.
   - No Cloudflare rate limiting rule (see the in-app limiter in §8, which also runs in dev).
 - **Firestore collections:**
@@ -1217,6 +1232,7 @@ Sections:
   - On PR: build (with the §7.9 analyzer rules as errors), unit and architecture tests, integration tests against the Firestore emulator, web typecheck/lint/build.
   - On `main`: build and push both containers **once** (tagged with the commit SHA) → deploy both Cloud Run services to **dev** → build the frontends with dev's keys and deploy the dev Pages projects.
   - On a published GitHub Release (tag `vX.Y.Z`, pre-releases ignored): after approval by the `production` environment's required reviewers, deploy that commit's existing images to **prod** (fail if they do not exist, i.e. the commit never went through dev; never rebuild) → rebuild the frontends with prod's keys and deploy the prod Pages projects. Rolling back is re-running an older release's deploy.
+  - Each frontend deploy passes `MAINTENANCE_MODE`, `MAINTENANCE_CONTACT_PHONE` and `MAINTENANCE_CONTACT_EMAIL` from the GitHub Environment to the booking Pages project as variables (§11.3). Switching maintenance mode on or off is changing the variable and re-running that environment's frontend deploy (the production one still needs the `production` approval). Production starts with `MAINTENANCE_MODE=true` until go-live.
   - Per-environment values live in GitHub Environments `dev` and `production` with the same variable names. Concurrency groups `deploy-dev` and `deploy-prod`.
   - Auth to GCP via Workload Identity Federation (no JSON keys), one pool per project.
 - **Local development:**
@@ -1336,6 +1352,7 @@ Sections:
     - the boat expander: opening it moving focus to its Boats heading; closing with the toggle and with Esc (focus back on the toggle), selecting a card closing it (focus back on the toggle), deselecting keeping it open, Continue closing it, the Base hire rate updating while it is open, and never opening by itself;
     - the boat cards not in the page;
     - the Add-ons bar's Booking price updating as add-ons are ticked, with a divider between it and the buttons;
+  - maintenance mode (§11.3): off (the flag absent, empty or `false`) passes every request through; on, a page request, `/pay/` and an asset request each return `503` HTML with `Retry-After`, `no-store` and the CSP with `frame-ancestors`; `/api/*` returns `503` ProblemDetails JSON and never calls the API proxy; the phone as a `tel:` link and the email as a `mailto:` link; a missing phone or email hides its half of the sentence, and both missing leaves the try-again text;
   - admin timeline week view date ranges (Mon–Sun, Prev/Next, Today) and the Month ↔ Week switching rules;
   - admin timeline loading: the large spinner in the cell area while a range with no data loads, with the day headers and boat names still shown; a loaded range showing without the large spinner while the refresh button shows its spinner during the background refresh; the refresh button refetching the displayed range, disabled with its spinner while any fetch runs, and showing its icon otherwise; a slower, older response never replacing a newer range; the error state with Retry;
   - admin timeline bar positioning from check-in/check-out times (default and custom), and unavailability block positioning;
@@ -1379,6 +1396,7 @@ Sections:
    7. **Before go-live: staff enter every existing future booking** from paper/Excel as staff bookings, recording payments already received as manual payments. A payment can't be dated before the booking was entered (§7.3), so these payments are dated the day they are entered, with the date actually received in the note (e.g. "Bank transfer, received 03/08/2026"). Past bookings are not entered.
    8. End-to-end test in Stripe test mode, then switch to live keys.
    9. Paste the HTML block into each of the 14 WordPress boat pages.
+   10. **Go-live:** production is deployed with `MAINTENANCE_MODE=true` (and `MAINTENANCE_CONTACT_PHONE` / `MAINTENANCE_CONTACT_EMAIL` set), so the booking address shows the maintenance page from step 1 onwards. At go-live set `MAINTENANCE_MODE` to `false` (or remove it) and re-run the production frontend deploy. The same switch is used for any later maintenance.
 4. A final summary listing anything not implemented and every assumption you made.
 
 **Suggested build order:**
