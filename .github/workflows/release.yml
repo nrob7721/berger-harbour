@@ -3,18 +3,28 @@ name: Release (production)
 # Publishing a GitHub Release (tag vX.Y.Z on a commit already deployed to dev) promotes that commit's images to
 # production. The `production` environment's required reviewers approve the deploy. Rolling back = re-run an older
 # release's workflow.
+# Run by hand (from the release tag in production) with frontend_only to rebuild and redeploy only production's
+# frontends, e.g. to switch maintenance mode after changing the production MAINTENANCE_MODE variable (prompt.md §11.3,
+# §14). It still needs the production approval, and fails on any ref that isn't a vX.Y.Z tag.
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      frontend_only:
+        description: Only build and deploy the frontends (and the maintenance mode variables)
+        type: boolean
+        default: false
 
 jobs:
   production:
-    if: ${{ !github.event.release.prerelease }}
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
     permissions:
       contents: read
       id-token: write # granted to the called workflow's deploy job
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: production
+      frontend_only: ${{ inputs.frontend_only || false }}
     secrets: inherit

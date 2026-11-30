@@ -2,18 +2,27 @@ name: Deploy (dev)
 
 # Every push to main: checks → build both images once (tagged with the commit SHA) into the shared registry in the
 # prod project → deploy to dev. Production is promoted from these same images by release.yml.
+# Run by hand from main with frontend_only to rebuild and redeploy only dev's frontends, e.g. to switch maintenance
+# mode after changing the dev environment's MAINTENANCE_MODE variable (prompt.md §11.3, §14).
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      frontend_only:
+        description: Only build and deploy the frontends (and the maintenance mode variables)
+        type: boolean
+        default: false
 
 jobs:
   checks:
+    if: ${{ !inputs.frontend_only }}
     uses: ./.github/workflows/ci.yml
 
   images:
     needs: checks
+    if: ${{ !inputs.frontend_only }}
     runs-on: ubuntu-latest
     # Dev's deploy identity pushes the images (it has writer on the shared registry and nothing else in prod).
     environment: dev
@@ -43,10 +52,13 @@ jobs:
 
   dev:
     needs: images
+    # Runs after the images, or on its own when frontend_only skipped the checks and images.
+    if: ${{ always() && (needs.images.result == 'success' || (inputs.frontend_only && needs.images.result == 'skipped')) }}
     permissions:
       contents: read
       id-token: write # granted to the called workflow's deploy job
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: dev
+      frontend_only: ${{ inputs.frontend_only || false }}
     secrets: inherit

@@ -18,6 +18,7 @@ You will need: the Google Workspace admin login, a Google Cloud billing account,
 | Turnstile widget hostname | `berger-booking-dev.pages.dev` | `bookings.bergerhouseboats.com.au` |
 | Email subject prefix / sender name | `[DEV] ` / Berger Houseboats (DEV) | none / Berger Houseboats |
 | GitHub Environment | `dev` | `production` |
+| `MAINTENANCE_MODE` (GitHub variable) | `false` | `true` until go-live (step 8), then `false` |
 
 The booking address, CORS origin, sender name and subject prefix are already set in `appsettings.Development.json` and `appsettings.Production.json`. Change those files (and redeploy) only if a Pages project gets a different name.
 
@@ -30,7 +31,8 @@ The booking address, CORS origin, sender name and subject prefix are already set
 - [X] At the existing DNS host (partnerconsole.net) add **one** record: `CNAME  bookings  →  berger-booking.pages.dev`. Change nothing else; WordPress and email stay where they are.
 - [X] Check for CAA records on `bergerhouseboats.com.au`. If there are any, add CAA records allowing Cloudflare's certificate authorities (`letsencrypt.org`, `pki.goog`, `ssl.com`).
 - [ ] Wait until the custom domain shows **Active** in Cloudflare (usually minutes, up to 24 hours).
-- [ ] Fallback if the DNS host can't add a CNAME: buy a separate domain, add it to Cloudflare (free plan), use `bookings.<that domain>` instead, and update `PUBLIC_BOOKING_BASE_URL` and `CORS_ALLOWED_ORIGIN` in `appsettings.Production.json`, the CSP in `web/booking/public/_headers` (frame-ancestors stay the WordPress site), the `BOOKING_ORIGIN` in `wordpress/book-now-block.html`, and the Turnstile hostname.
+- [ ] Keep the CNAME and custom domain in place for good. Until go-live (and during any later maintenance) the address shows the maintenance page rather than a DNS or hosting error.
+- [ ] Fallback if the DNS host can't add a CNAME: buy a separate domain, add it to Cloudflare (free plan), use `bookings.<that domain>` instead, and update `PUBLIC_BOOKING_BASE_URL` and `CORS_ALLOWED_ORIGIN` in `appsettings.Production.json`, the CSP in `web/booking/security-headers.ts` (frame-ancestors stay the WordPress site), the `BOOKING_ORIGIN` in `wordpress/book-now-block.html`, and the Turnstile hostname.
 
 ## 2. Google Cloud
 
@@ -68,7 +70,7 @@ Create each secret (exact names — the deploy refers to them):
 - [X] Allow the pool to impersonate `github-deploy` (**Workload Identity User** for `principalSet://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/github/attribute.repository/<owner>/<repo>`).
 
 ### 2.6 First deploy, then Cloud Scheduler
-- [X] Do step 2.8 (GitHub Environments) and run the deploy (push to `main` for dev; publish a release for prod, see step 8). Note the `admin-api` service URL (`https://admin-api-….a.run.app`) and the `public-api` URL.
+- [X] Do step 2.8 (GitHub Environments) and run the deploy (push to `main` for dev; publish a release for prod, see step 8). For prod, `MAINTENANCE_MODE` must already be `true`. Note the `admin-api` service URL (`https://admin-api-….a.run.app`) and the `public-api` URL.
 - [x] Set the GitHub variable `ADMIN_API_URL` to the admin-api URL (it is the Scheduler token audience) and redeploy.
 - [X] Create a Cloud Scheduler job in `australia-southeast1`: name `process-notifications`, frequency `0 * * * *` (hourly), time zone `Australia/Sydney`, target **HTTP POST** `<admin-api URL>/api/jobs/process-notifications`, auth header **Add OIDC token**, service account `scheduler@…`, audience `<admin-api URL>`.
 - [X] Run the job once by hand and check it returns 200 in Cloud Run logs.
@@ -104,6 +106,13 @@ In GitHub → Settings → Environments create `dev` and `production` (productio
 | `CLOUDFLARE_ACCOUNT_ID` | the Cloudflare account id |
 | `PAGES_BOOKING_PROJECT` | `berger-booking-dev` / `berger-booking` |
 | `PAGES_ADMIN_PROJECT` | `berger-admin-dev` / `berger-admin` |
+| `MAINTENANCE_MODE` | `false` in dev; `true` in production until go-live (step 8) |
+| `MAINTENANCE_CONTACT_PHONE` | the phone shown on the maintenance page, e.g. `(07) 5524 3222` (keep in step with Settings) |
+| `MAINTENANCE_CONTACT_EMAIL` | the email shown on the maintenance page, e.g. `info@bergerhouseboats.com.au` (keep in step with Settings) |
+
+- [X] Add the three `MAINTENANCE_*` variables above to **both** environments (dev: `MAINTENANCE_MODE=false`; production: `MAINTENANCE_MODE=true`). **Do this before the next production release**, or that release puts the booking app live.
+
+The deploy copies the three `MAINTENANCE_*` variables onto the booking Pages project before deploying it (an empty or missing variable removes it there). Don't set them by hand in Cloudflare. The flag is on only for `true` (any letter case); anything else, including `1` or `yes`, is off. The page can't read Settings, so if the contact phone or email changes in **Settings → General**, change these variables too and run a frontend-only deploy (step 8).
 
 - [X] And this **secret**: `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with **Cloudflare Pages: Edit**.
 
@@ -129,7 +138,10 @@ In GitHub → Settings → Environments create `dev` and `production` (productio
 - [X] In each project → Settings → **Variables and secrets** (Production):
   - booking: `API_ORIGIN` = public-api Cloud Run URL; `EDGE_PROXY_SECRET` (encrypted) = the `edge-proxy-secret-public` value.
   - admin: `API_ORIGIN` = admin-api Cloud Run URL; `EDGE_PROXY_SECRET` (encrypted) = the `edge-proxy-secret-admin` value.
-- [ ] The `_headers` files are deployed with the apps (booking: CSP allowing Stripe and Turnstile and framing only by the WordPress site; admin: no framing).
+- [ ] The `_headers` files are deployed with the apps (booking: generated by its build from `web/booking/security-headers.ts`, with the CSP allowing Stripe and Turnstile and framing only by the WordPress site; admin: `web/admin/public/_headers`, no framing).
+- [ ] After the next deploy, the booking project's **Variables and secrets** (Production) list `MAINTENANCE_MODE`, `MAINTENANCE_CONTACT_PHONE` and `MAINTENANCE_CONTACT_EMAIL` as plain text, and `API_ORIGIN` and `EDGE_PROXY_SECRET` are still there.
+- [ ] **(dev only)** Test the switch: set `MAINTENANCE_MODE=true` in the `dev` environment and run the dev frontend-only deploy (step 8). `https://berger-booking-dev.pages.dev` and `/pay/` show the maintenance page with the phone and email links, and `/api/boats` answers `503`; the dev admin app still works. Set it back to `false` and run the frontend-only deploy again; the booking app is back.
+- [ ] **(prod only)** Before go-live, `https://bookings.bergerhouseboats.com.au` shows the maintenance page (with the phone and email) and `/api/boats` answers `503`. The admin app is not affected.
 - [X] The admin app has **no custom domain**: it is served at `https://berger-admin.pages.dev`.
 
 ### 5.2 Access (admin app only)
@@ -165,7 +177,19 @@ No Cloudflare rate-limiting rules are needed (the public API limits requests per
 
 - [ ] In **dev** (Stripe test mode): book online with card `4242 4242 4242 4242`; check the confirmation and staff emails, the booking on the timeline, a balance payment through the emailed link, Back from the payment step, and a staff booking.
 - [ ] Prod release: create a GitHub **Release** with a tag like `v1.0.0` on a commit that has already deployed to dev; approve the `production` deployment. (Rolling back = re-run an older release's workflow.)
-- [ ] Repeat a smaller test in prod with live keys (refund it in Stripe afterwards).
+- [ ] Check the production booking address still shows the maintenance page after the release (`MAINTENANCE_MODE=true`).
+- [ ] **Go-live:** in the `production` environment set `MAINTENANCE_MODE` to `false` (or delete it), then run **Actions → Release (production) → Run workflow** with **frontend_only** ticked, choosing the release tag currently in production (`vX.Y.Z`) as the ref, and approve it. Check the booking address shows the app.
+- [ ] Straight after go-live, repeat a smaller test in prod with live keys (refund it in Stripe afterwards).
+
+### Maintenance mode later on
+Use it whenever the booking app needs fixing. It only covers the booking app.
+- [ ] **On:** set `MAINTENANCE_MODE` to `true` in the environment and run its frontend-only deploy:
+  - dev: **Actions → Deploy (dev) → Run workflow** from `main`, with **frontend_only** ticked;
+  - production: **Actions → Release (production) → Run workflow** from the release tag in production (`vX.Y.Z`), with **frontend_only** ticked, and approve it. Any other ref fails.
+- [ ] **Off:** set it to `false` (or delete it) and run the same deploy.
+- [ ] Changing only the variable does nothing: Pages variables apply to the next deployment, so the frontend-only deploy is always needed. It takes a few minutes and doesn't touch Cloud Run.
+- While it is on, every page of the booking app, including emailed balance payment links and the Stripe return page, shows the maintenance page. The admin app, Stripe webhooks and the hourly job keep working, so a customer who had already paid still gets their booking confirmed and emailed.
+- A normal release or push to `main` also applies the environment's current `MAINTENANCE_MODE`, so check it before releasing.
 
 ## 9. WordPress
 
