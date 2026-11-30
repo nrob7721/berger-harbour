@@ -137,3 +137,8 @@
 .placeholders li {
   padding: 2px 0;
 }
+
+.note {
+  color: var(--c-text-muted);
+  font-size: 13px;
+}

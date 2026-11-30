@@ -21,6 +21,8 @@ export function AddonsSection() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const list = addons.data ?? [];
+  /** Only the other add-ons move; the Miscellaneous add-on is always last (§7.3). */
+  const movable = list.filter((a) => !a.isMiscellaneous);
 
   const reorder = useMutation({
     mutationFn: (ids: string[]) => api.reorderAddons(ids),
@@ -28,7 +30,7 @@ export function AddonsSection() {
     onError: (e) => toast.show(errorMessage(e), 'error'),
   });
   const move = (index: number, delta: -1 | 1) => {
-    const ids = list.map((a) => a.id);
+    const ids = movable.map((a) => a.id);
     [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
     reorder.mutate(ids);
   };
@@ -44,11 +46,24 @@ export function AddonsSection() {
         <table className={table.table}>
           <thead><tr><th>Order</th><th>Add-on</th><th>Mid-week / Weekend / Week</th><th>Quantity</th><th>Capacity</th><th>Status</th><th /></tr></thead>
           <tbody>
-            {list.map((a, i) => (
+            {list.map((a, i) => a.isMiscellaneous ? (
+              <tr key={a.id}>
+                <td />
+                <td>
+                  {a.name}
+                  <div className={styles.note}>Staff only. Added to bookings with a name and price typed per line.</div>
+                </td>
+                <td>Price on request</td>
+                <td>Yes</td>
+                <td>—</td>
+                <td>Active</td>
+                <td />
+              </tr>
+            ) : (
               <tr key={a.id} className={a.isActive ? '' : table.faded}>
                 <td className={styles.order}>
                   <button type="button" aria-label={`Move ${a.name} up`} disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}>▲</button>
-                  <button type="button" aria-label={`Move ${a.name} down`} disabled={i === list.length - 1 || reorder.isPending} onClick={() => move(i, 1)}>▼</button>
+                  <button type="button" aria-label={`Move ${a.name} down`} disabled={i === movable.length - 1 || reorder.isPending} onClick={() => move(i, 1)}>▼</button>
                 </td>
                 <td>{a.name}</td>
                 <td>{a.priceOnRequest ? 'Price on request' : `${formatMoney(a.midweekPrice)} / ${formatMoney(a.weekendPrice)} / ${formatMoney(a.weekPrice)}`}</td>

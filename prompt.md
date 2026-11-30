@@ -989,7 +989,7 @@ The app is a single page with steps, in this order: **Dates & boat → Your deta
    - On Continue: `POST /api/booking-drafts` the first time (then keep `draftId` in the saved progress), or `PUT` if a draft already exists.
 4. **Add-ons:**
    - Checkboxes for the selected boat's allowed add-ons, in the admin-defined order, with a quantity input where `QuantityApplies`.
-   - **Quantity input:** a text field with `inputmode="numeric"` (no ± buttons). The customer can clear it and type any number on every screen and keyboard. On blur, and on Continue or a forward jump, an empty value or one below 1 becomes 1, and one above the remaining capacity becomes that maximum. While it is empty the add-on counts as quantity 1 in the Booking price.
+   - **Quantity input:** on a small screen (§11.2) a text field with `inputmode="numeric"` and no ± buttons; on wider screens and in the WordPress modal a number field that keeps the browser's ± buttons, limited to 1 up to the maximum. The customer can clear it and type any number on every screen and keyboard. On blur, and on Continue or a forward jump, an empty value or one below 1 becomes 1, and one above the remaining capacity becomes that maximum. While it is empty the add-on counts as quantity 1 in the Booking price.
    - Each shows a price for the selected period type with its unit: **"{price} each"** when `QuantityApplies` (e.g. "$15.00 each"), and **"{price} per booking"** otherwise (e.g. "$100.00 per booking"), whether or not the add-on has a capacity. A price-on-request add-on shows "Price on request".
    - If the customer went back and selected a different boat, requested add-ons the new boat does not allow are removed, with the notice "Some add-ons you chose aren't offered on {Boat} and have been removed."
    - **Capacity-limited add-ons:** call `GET /api/addons/{addonId}/availability` for the selected dates **every time the Add-ons step is shown** (never cache it: going back to change the dates, or returning from the Summary, must show current figures). Show "{X} {CapacityUnitLabel} remaining" under the add-on (e.g. "6 car spots remaining"). The quantity input cannot go above X. When X is 0, the add-on is **not shown at all**.
@@ -1356,7 +1356,7 @@ Sections:
   - the "Selected: …" text (dates only, no times), and the Summary's check-in and check-out rows (each with its own zone label);
   - children dropdown clamping (to the fleet's largest berth), and the capacity "remaining" display and hiding;
   - the Add-ons step's Booking price: updates as add-ons are ticked and quantities change; the price-on-request note;
-  - the add-on quantity input: it can be cleared and a new number typed; on blur an empty value or 0 becomes 1 and a value above the remaining capacity becomes the maximum; an empty field counts as 1 in the Booking price;
+  - the add-on quantity input: a numeric text field without ± buttons on a small screen and a number field with them on wider screens; either can be cleared and a new number typed; on blur an empty value or 0 becomes 1 and a value above the remaining capacity becomes the maximum; an empty field counts as 1 in the Booking price;
   - Back from Payment releases the hold and returns to the Summary; a `409` on release goes to Complete;
   - the Payment step's countdown: whole minutes rounded up, "1 minute" in the last minute, and the "no longer held" state with its button back to the Summary once `checkoutExpiresAt` passes;
   - saved progress:

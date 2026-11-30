@@ -191,7 +191,8 @@ public sealed partial class Boat : AggregateRoot
     /// <summary>The boat's own deposit, or the Settings default.</summary>
     public decimal EffectiveDeposit(BusinessSettings settings) => DepositAmount ?? settings.DepositAmount;
 
-    public bool AllowsAddon(AddonId id) => AllowedAddonIds.Contains(id);
+    /// <summary>The Miscellaneous add-on is never allowed: it is staff only (decision 45).</summary>
+    public bool AllowsAddon(AddonId id) => !id.IsMiscellaneous && AllowedAddonIds.Contains(id);
 
     /// <summary>The rooming warning shown when guests exceed adult beds + kids beds, or null.</summary>
     public string? RoomingWarningFor(int numberOfGuests) =>
@@ -293,6 +294,11 @@ public sealed partial class Boat : AggregateRoot
             {
                 errors.Add("rates", "Rates are only for Mid-week, Weekend, Week and Long weekend.");
             }
+        }
+
+        if (details.AllowedAddonIds.Any(a => a.IsMiscellaneous))
+        {
+            errors.Add("allowedAddonIds", "The Miscellaneous add-on is available on every boat and can't be in a boat's allowed add-ons.");
         }
 
         if (details.Rates.GroupBy(r => (r.SeasonId, r.PeriodType)).Any(g => g.Count() > 1))

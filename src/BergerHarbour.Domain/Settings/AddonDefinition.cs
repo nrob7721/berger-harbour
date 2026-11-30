@@ -7,6 +7,11 @@ public sealed class AddonDefinition : AggregateRoot
 {
     public const int MaxCapacityUnitLabelLength = 30;
 
+    public const string MiscellaneousName = "Miscellaneous";
+
+    /// <summary>The Miscellaneous add-on's fixed position: after every other add-on, whatever reordering does.</summary>
+    public const int MiscellaneousSortOrder = int.MaxValue;
+
     private AddonDefinition(AddonId id)
     {
         Id = id;
@@ -36,6 +41,9 @@ public sealed class AddonDefinition : AggregateRoot
 
     public bool HasCapacity => Capacity is not null;
 
+    /// <summary>The built-in Miscellaneous add-on (decision 45): staff only, named and priced per line, never changed in Settings.</summary>
+    public bool IsMiscellaneous => Id.IsMiscellaneous;
+
     public static AddonDefinition Create(
         AddonId id, string? name, string? description, bool priceOnRequest, AddonPrices prices, bool quantityApplies, int? capacity,
         string? capacityUnitLabel, int sortOrder, bool isActive = true)
@@ -44,6 +52,17 @@ public sealed class AddonDefinition : AggregateRoot
         addon.Update(name, description, priceOnRequest, prices, quantityApplies, capacity, capacityUnitLabel, isActive);
         return addon;
     }
+
+    /// <summary>The built-in Miscellaneous add-on: price on request, quantity applies, no capacity, always active and always last.</summary>
+    public static AddonDefinition CreateMiscellaneous() =>
+        new(AddonId.Miscellaneous)
+        {
+            Name = MiscellaneousName,
+            PriceOnRequest = true,
+            QuantityApplies = true,
+            SortOrder = MiscellaneousSortOrder,
+            IsActive = true,
+        };
 
     public static AddonDefinition Rehydrate(
         AddonId id, string name, string? description, bool priceOnRequest, AddonPrices prices, bool quantityApplies, int? capacity,
@@ -70,6 +89,7 @@ public sealed class AddonDefinition : AggregateRoot
         string? name, string? description, bool priceOnRequest, AddonPrices prices, bool quantityApplies, int? capacity,
         string? capacityUnitLabel, bool isActive)
     {
+        EnsureNotMiscellaneous();
         var errors = new ValidationErrors();
         var trimmedName = (name ?? string.Empty).Trim();
         if (trimmedName.Length == 0)
@@ -120,10 +140,18 @@ public sealed class AddonDefinition : AggregateRoot
         IsActive = isActive;
     }
 
-    public void Deactivate() => IsActive = false;
+    public void Deactivate()
+    {
+        EnsureNotMiscellaneous();
+        IsActive = false;
+    }
 
-    /// <summary>Only the ▲/▼ reorder sets the position.</summary>
-    public void MoveTo(int sortOrder) => SortOrder = sortOrder;
+    /// <summary>Only the ▲/▼ reorder sets the position. The Miscellaneous add-on never moves.</summary>
+    public void MoveTo(int sortOrder)
+    {
+        EnsureNotMiscellaneous();
+        SortOrder = sortOrder;
+    }
 
     /// <summary>The unit price for a booking's period type, or null when staff must enter it.</summary>
     public decimal? PriceFor(PeriodType periodType) =>
@@ -136,6 +164,14 @@ public sealed class AddonDefinition : AggregateRoot
                 PeriodType.Week => Prices.Week,
                 _ => null,
             };
+
+    private void EnsureNotMiscellaneous()
+    {
+        if (IsMiscellaneous)
+        {
+            throw new BusinessRuleException("The Miscellaneous add-on is built in and can't be changed.");
+        }
+    }
 
     private static void CheckPrice(ValidationErrors errors, string field, decimal? price)
     {

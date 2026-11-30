@@ -13,4 +13,5 @@ public sealed record AddonDto(
     int? Capacity,
     string? CapacityUnitLabel,
     bool IsActive,
+    bool IsMiscellaneous,
     int Version);

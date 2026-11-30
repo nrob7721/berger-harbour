@@ -155,11 +155,6 @@
   min-width: 220px;
 }
 
-.inlineError {
-  color: var(--c-danger);
-  font-size: 14px;
-}
-
 .breakdown {
   position: sticky;
   bottom: -20px;

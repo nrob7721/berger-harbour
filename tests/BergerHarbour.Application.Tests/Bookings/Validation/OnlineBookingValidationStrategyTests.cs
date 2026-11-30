@@ -18,6 +18,7 @@ public class OnlineBookingValidationStrategyTests
     [
         AddonDefinition.Create(Parking, "Car parking", null, true, AddonPrices.None, true, 11, "car spots", 0),
         AddonDefinition.Create(Ice, "Ice", null, true, AddonPrices.None, false, null, null, 1),
+        AddonDefinition.CreateMiscellaneous(),
     ];
 
     private readonly OnlineBookingValidationStrategy strategy = new();
@@ -81,6 +82,7 @@ public class OnlineBookingValidationStrategyTests
         Assert.True(Validate(Request() with { Addons = [new BookingRequestAddon(new AddonId("unknown"), 1)] }).Has("addons"));
         Assert.True(Validate(Request() with { Addons = [new BookingRequestAddon(Ice, 2)] }).Has("addons"));
         Assert.True(Validate(Request() with { Addons = [new BookingRequestAddon(Ice, 1)] }).IsEmpty);
+        Assert.True(Validate(Request() with { Addons = [new BookingRequestAddon(AddonId.Miscellaneous, 1)] }).Has("addons"));
     }
 
     [Fact]

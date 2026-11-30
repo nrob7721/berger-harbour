@@ -16,6 +16,17 @@ public class BoatTests
             rates ? PeriodTypes.Online.Select(t => new BoatRate(Normal.Id, t, 4060)).ToList() : [], []);
 
     [Fact]
+    public void The_Miscellaneous_addon_is_never_in_a_boats_allowed_addons()
+    {
+        var e = Assert.Throws<DomainValidationException>(() =>
+            Boat.Create(BoatId.New(), Details() with { AllowedAddonIds = [new AddonId("ice"), AddonId.Miscellaneous] }, Now));
+        Assert.True(e.Errors.Has("allowedAddonIds"));
+        var boat = Boat.Create(BoatId.New(), Details() with { AllowedAddonIds = [new AddonId("ice")] }, Now);
+        Assert.True(boat.AllowsAddon(new AddonId("ice")));
+        Assert.False(boat.AllowsAddon(AddonId.Miscellaneous));
+    }
+
+    [Fact]
     public void Activation_needs_beds_bedding_and_every_online_rate_but_not_image_spa_or_pets()
     {
         var boat = Boat.Create(BoatId.New(), Details(imageUrl: null, spa: false, pets: false), Now);

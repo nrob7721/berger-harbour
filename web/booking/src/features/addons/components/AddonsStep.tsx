@@ -12,6 +12,7 @@ import { isAfter, periodTypeOfState, useBooking } from '@/lib/booking-state';
 import { draftBody } from '@/lib/draft';
 import { addonPrice, bookingPrice } from '../utils/bookingPrice';
 import { addonsRemovedNotice, offeredAddons } from '../utils/continue';
+import { clampQuantity, MAX_QUANTITY, quantityDigits } from '../utils/quantity';
 import styles from './AddonsStep.module.css';
 
 /** Add-ons. `onContinued` runs once the draft is updated, so a progress-step jump can carry on from here. */
@@ -21,6 +22,12 @@ export function AddonsStep({ onContinued }: { onContinued: () => void }) {
   const boat = useBoatDetails(state.selectedSlug);
   const period = usePeriodAvailability(periodTypeOfState(state), state.period);
   const [removedNotice, setRemovedNotice] = useState<string | null>(null);
+  /**
+   * The quantity fields' text while the customer types, by add-on id. The field can be cleared and any number typed; the step
+   * state always holds the clamped quantity (empty counts as 1), and blur puts that back in the field.
+   */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const settle = (id: string) => setTyped(({ [id]: _, ...rest }) => rest);
   const allowed = boat.data?.addons ?? [];
 
   // Requested add-ons the (newly) selected boat doesn't offer are removed.
@@ -83,7 +90,10 @@ export function AddonsStep({ onContinued }: { onContinued: () => void }) {
 
   // A later progress step was clicked: run this step's Continue once the capacity figures are in (decision 41).
   useEffect(() => {
-    if (state.jumpTarget && isAfter(state.jumpTarget, 'addons') && !capacityLoading && !save.isPending) save.mutate();
+    if (state.jumpTarget && isAfter(state.jumpTarget, 'addons') && !capacityLoading && !save.isPending) {
+      setTyped({});
+      save.mutate();
+    }
   }, [state.jumpTarget, capacityLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -105,7 +115,7 @@ export function AddonsStep({ onContinued }: { onContinued: () => void }) {
       }
       error={save.isError ? errorMessage(save.error) : null}
       back={<Button onClick={() => dispatch({ type: 'goto', step: 'details' })} disabled={save.isPending}>Back</Button>}
-      action={<Button variant="primary" onClick={() => save.mutate()} busy={save.isPending} busyLabel="Saving…" disabled={capacityLoading}>Continue</Button>}
+      action={<Button variant="primary" onClick={() => { setTyped({}); save.mutate(); }} busy={save.isPending} busyLabel="Saving…" disabled={capacityLoading}>Continue</Button>}
     >
       {state.notice && <Notice tone="error">{state.notice}</Notice>}
       {removedNotice && <Notice tone="warning">{removedNotice}</Notice>}
@@ -120,7 +130,7 @@ export function AddonsStep({ onContinued }: { onContinued: () => void }) {
           const ticked = state.addons[a.id] !== undefined;
           const p = addonPrice(a, periodTypeOfState(state)!);
           const left = remainingFor(a.id);
-          const max = left ?? 99;
+          const max = left ?? MAX_QUANTITY;
           return (
             <li key={a.id} className={`${styles.item} ${ticked ? styles.ticked : ''}`}>
               <label className={styles.check}>
@@ -138,16 +148,18 @@ export function AddonsStep({ onContinued }: { onContinued: () => void }) {
                 {a.quantityApplies && ticked && (
                   <label className={styles.qty}>
                     <span className="visually-hidden">Quantity of {a.name}</span>
+                    {/* A small screen gets a numeric keypad without ± buttons; wider screens keep the number field's ± buttons. */}
                     <input
-                      type="number"
-                      min={1}
-                      max={max}
-                      value={state.addons[a.id]}
+                      {...(small ? { type: 'text', inputMode: 'numeric' as const, pattern: '[0-9]*' } : { type: 'number', min: 1, max })}
+                      autoComplete="off"
+                      value={typed[a.id] ?? String(state.addons[a.id])}
                       disabled={save.isPending}
                       onChange={(e) => {
-                        const n = Math.floor(Number(e.target.value));
-                        setQuantity(a.id, Math.min(Math.max(Number.isFinite(n) ? n : 1, 1), max));
+                        const digits = quantityDigits(e.target.value);
+                        setTyped((t) => ({ ...t, [a.id]: digits }));
+                        setQuantity(a.id, clampQuantity(digits, max));
                       }}
+                      onBlur={() => settle(a.id)}
                     />
                   </label>
                 )}

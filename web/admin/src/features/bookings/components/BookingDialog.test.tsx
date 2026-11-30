@@ -47,6 +47,11 @@ describe('Booking dialog: add-on lines', () => {
     expect(screen.getByTestId('line-total-2')).toHaveTextContent('Price TBC');
   });
 
+  it('has no Recalculate from rates button', async () => {
+    await openExisting();
+    expect(screen.queryByRole('button', { name: /Recalculate/ })).not.toBeInTheDocument();
+  });
+
   it('leaves the price empty for Custom bookings', async () => {
     const { user } = await openExisting({ periodType: 'Custom' });
     await user.selectOptions(screen.getByLabelText('Add-on to add'), 'ice');
@@ -85,6 +90,139 @@ async function addPayment(user: ReturnType<typeof userEvent.setup>, amount: stri
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add manual payment' })).not.toBeInTheDocument());
 }
+
+/** A quote whose hire price depends on the boat, period type and start date, or none for a boat without that rate. */
+const quoteByChoices = ({ boatId, periodType, startDate }: { boatId: string; periodType: string; startDate: string }) => {
+  const base = ({ Midweek: 1000, Weekend: 1200, Week: 3000, LongWeekend: 2000 } as Record<string, number>)[periodType];
+  if (base === undefined || (boatId === 'b-mb' && periodType === 'LongWeekend')) return { hirePrice: null };
+  return { hirePrice: base + (boatId === 'b-mb' ? 500 : 0) + (startDate >= '2026-12-01' ? 100 : 0) };
+};
+
+async function openNew() {
+  api.quote = quoteByChoices;
+  renderAdmin(<BookingDialog bookingId={null} initial={{ boatId: 'b-pb', day: '2026-10-12' }} onClose={() => {}} />);
+  await screen.findByRole('option', { name: 'Ice' });
+  await waitFor(() => expect(screen.getByLabelText('Hire price')).toHaveValue(1000));
+  return userEvent.setup();
+}
+
+const hire = () => screen.getByLabelText('Hire price');
+const unitPrice = (i: number) => within(screen.getByTestId(`line-${i}`)).getByLabelText('Unit price');
+
+describe('Booking dialog: a new booking follows its choices', () => {
+  it('re-prices the hire price when the boat, period type or start date changes', async () => {
+    const user = await openNew();
+    await user.selectOptions(screen.getByLabelText('Boat'), 'b-mb');
+    await waitFor(() => expect(hire()).toHaveValue(1500));
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Week');
+    await waitFor(() => expect(hire()).toHaveValue(3500));
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-07' } });
+    await waitFor(() => expect(hire()).toHaveValue(3600));
+  });
+
+  it('empties a following price when there is none and fills it again when there is', async () => {
+    const user = await openNew();
+    await user.selectOptions(screen.getByLabelText('Add-on to add'), 'ice');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(unitPrice(0)).toHaveValue(5);
+
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Week');
+    await waitFor(() => expect(hire()).toHaveValue(3000));
+    expect(unitPrice(0)).toHaveValue(7);
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Custom');
+    await waitFor(() => expect(hire()).toHaveValue(null));
+    expect(unitPrice(0)).toHaveValue(null);
+    await user.selectOptions(screen.getByLabelText('Period type'), 'LongWeekend');
+    await waitFor(() => expect(hire()).toHaveValue(2000));
+    expect(unitPrice(0)).toHaveValue(null);
+    await user.selectOptions(screen.getByLabelText('Boat'), 'b-mb'); // no Long weekend rate
+    await waitFor(() => expect(hire()).toHaveValue(null));
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Weekend');
+    await waitFor(() => expect(hire()).toHaveValue(1700));
+    expect(unitPrice(0)).toHaveValue(6);
+  });
+
+  it('keeps prices staff typed, even cleared, while untouched lines keep following', async () => {
+    const user = await openNew();
+    for (const id of ['ice', 'ice']) {
+      await user.selectOptions(screen.getByLabelText('Add-on to add'), id);
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+    }
+    await user.clear(hire());
+    await user.type(hire(), '2222');
+    await user.clear(unitPrice(0));
+    await user.type(unitPrice(0), '9');
+    fireEvent.change(within(screen.getByTestId('line-1')).getByLabelText('Quantity'), { target: { value: '3' } });
+
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Week');
+    await waitFor(() => expect(unitPrice(1)).toHaveValue(7)); // a quantity change doesn't stop it following
+    expect(unitPrice(0)).toHaveValue(9);
+    expect(hire()).toHaveValue(2222);
+
+    await user.clear(hire());
+    await user.clear(unitPrice(0));
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Weekend');
+    await waitFor(() => expect(unitPrice(1)).toHaveValue(6));
+    await waitFor(() => expect(api.calls.filter((c) => c.path === '/api/bookings/quote' && (c.body as { periodType: string }).periodType === 'Weekend')).toHaveLength(1));
+    expect(hire()).toHaveValue(null);
+    expect(unitPrice(0)).toHaveValue(null);
+  });
+
+  it('never re-prices a saved booking', async () => {
+    api.quote = quoteByChoices;
+    const { user } = await openExisting(); // Midweek, hire 4000, Ice at 5
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Week');
+    await user.selectOptions(screen.getByLabelText('Boat'), 'b-mb');
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-07' } });
+    await user.selectOptions(screen.getByLabelText('Period type'), 'Custom');
+    expect(hire()).toHaveValue(4000);
+    expect(unitPrice(0)).toHaveValue(5);
+    expect(api.calls.filter((c) => c.path === '/api/bookings/quote')).toHaveLength(0);
+  });
+});
+
+describe('Booking dialog: Miscellaneous lines', () => {
+  it('offers Miscellaneous last on every boat, with a name field and an empty unit price', async () => {
+    const { user } = await openExisting({ boatId: 'b-mb', boatName: 'Misty Blue' });
+    const options = within(screen.getByLabelText('Add-on to add')).getAllByRole('option').map((o) => o.textContent);
+    expect(options.at(-1)).toBe('Miscellaneous');
+    await user.selectOptions(screen.getByLabelText('Add-on to add'), 'miscellaneous');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const line = within(screen.getByTestId('line-1'));
+    expect(line.getByLabelText('Name')).toHaveValue('');
+    expect(line.getByLabelText('Name')).toHaveAttribute('placeholder', 'e.g. Sunday return fee');
+    expect(line.getByLabelText('Unit price')).toHaveValue(null);
+    expect(screen.getByTestId('line-total-1')).toHaveTextContent('Price TBC');
+  });
+
+  it('requires a name of at most 100 characters and sends it trimmed', async () => {
+    const { onClose, user } = await openExisting();
+    await user.selectOptions(screen.getByLabelText('Add-on to add'), 'miscellaneous');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const line = within(screen.getByTestId('line-1'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await line.findByText('Required')).toBeInTheDocument();
+    fireEvent.change(line.getByLabelText('Name'), { target: { value: 'x'.repeat(101) } });
+    fireEvent.blur(line.getByLabelText('Name'));
+    expect(await line.findByText('At most 100 characters.')).toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+
+    fireEvent.change(line.getByLabelText('Name'), { target: { value: '  Sunday return fee ' } });
+    await user.type(line.getByLabelText('Unit price'), '40');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((writes()[0].body as { addonLines: unknown[] }).addonLines).toEqual([
+      { id: 'l-1', addonId: 'ice', name: null, quantity: 2, unitPrice: 5 },
+      { id: null, addonId: 'miscellaneous', name: 'Sunday return fee', quantity: 1, unitPrice: 40 },
+    ]);
+  });
+
+  it('shows a saved Miscellaneous line with its typed name', async () => {
+    await openExisting({ addonLines: [{ id: 'l-9', addonId: 'miscellaneous', name: 'Sunday return fee', quantity: 1, unitPrice: 40, lineTotal: 40 }] });
+    expect(within(screen.getByTestId('line-0')).getByLabelText('Name')).toHaveValue('Sunday return fee');
+    expect(screen.getByRole('button', { name: 'Remove Sunday return fee' })).toBeInTheDocument();
+  });
+});
 
 describe('Booking dialog: payments', () => {
   it('Add manual payment adds a "Not saved" row and sends no request; Paid and Owing follow the rows', async () => {
@@ -394,7 +532,7 @@ describe('Booking dialog: holds', () => {
     expect(screen.getByText("Waiting for the customer's online payment. The hold expires at 01/10/2026 1:40pm.")).toBeInTheDocument();
     for (const label of ['Boat', 'Email', 'First name', 'Mobile', 'Address line 1', 'Country', 'Booking comments', 'Customer comments', 'Hire price'])
       expect(screen.getByLabelText(label)).toBeDisabled();
-    for (const name of ['Save changes', 'Add manual payment', 'Send payment link', 'Recalculate from rates'])
+    for (const name of ['Save changes', 'Add manual payment', 'Send payment link'])
       expect(screen.getByRole('button', { name })).toBeDisabled();
     expect(screen.getByLabelText('Email')).toHaveValue('ann@example.com');
     expect(screen.getByText(/Ann Lee · ann@example.com/)).toBeInTheDocument();
@@ -404,7 +542,7 @@ describe('Booking dialog: holds', () => {
     await openExpired();
     for (const label of ['Boat', 'Start date', 'Email', 'First name', 'Mobile', 'Address line 1', 'Booking comments', 'Customer comments', 'Hire price', 'Stand-by booking'])
       expect(screen.getByLabelText(label)).toBeEnabled();
-    for (const name of ['Save changes', 'Add manual payment', 'Recalculate from rates'])
+    for (const name of ['Save changes', 'Add manual payment'])
       expect(screen.getByRole('button', { name })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Send payment link' })).toBeDisabled();
     expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument();

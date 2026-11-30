@@ -1724,6 +1724,7 @@
           "capacity",
           "capacityUnitLabel",
           "isActive",
+          "isMiscellaneous",
           "version"
         ],
         "type": "object",
@@ -1781,6 +1782,9 @@
             ]
           },
           "isActive": {
+            "type": "boolean"
+          },
+          "isMiscellaneous": {
             "type": "boolean"
           },
           "version": {
@@ -3335,7 +3339,8 @@
           "id",
           "addonId",
           "quantity",
-          "unitPrice"
+          "unitPrice",
+          "name"
         ],
         "type": "object",
         "properties": {
@@ -3358,6 +3363,12 @@
               "number"
             ],
             "format": "double"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

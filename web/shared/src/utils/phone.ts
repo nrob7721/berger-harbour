@@ -42,8 +42,27 @@ export function formatMobile(e164: string | null | undefined): string {
   return n.country === 'AU' ? n.formatNational() : n.formatInternational();
 }
 
-/** Splits a stored value into country and national number for editing. */
-export function splitNumber(value: string | null | undefined): { country: CountryCode; national: string } {
+/**
+ * What `MobileInput` emits for digits that aren't a valid number for the chosen country: the calling code, a space and the
+ * digits exactly as typed. E.164 has no space, so `splitNumber` can tell it apart and give the typed digits back.
+ */
+export function unvalidatedNumber(country: CountryCode, national: string): string {
+  return `+${getCountryCallingCode(country)} ${national}`;
+}
+
+const UNVALIDATED = /^\+(\d{1,3}) (.*)$/s;
+
+/**
+ * Splits a stored value into country and national number for editing. An unvalidated value gives back the digits as typed,
+ * with `country` when it has that calling code (several countries share one, e.g. +1), else the first country that does.
+ */
+export function splitNumber(value: string | null | undefined, country?: CountryCode): { country: CountryCode; national: string } {
+  const typed = UNVALIDATED.exec(value ?? '');
+  if (typed) {
+    const [, code, national] = typed;
+    const match = country && getCountryCallingCode(country) === code ? country : countries().find((c) => c.callingCode === code)?.code;
+    if (match) return { country: match, national };
+  }
   if (value) {
     const n = parsePhoneNumberFromString(value, 'AU');
     if (n?.country) return { country: n.country, national: n.formatNational() };

@@ -61,7 +61,7 @@ public sealed class BookingNotifier
         }
 
         var amountDue = schedule.AmountDueNow(booking, clock.UtcNow);
-        var dueAtActivation = schedule.Milestones(booking).Any(m => m.Kind != MilestoneKind.Deposit && m.DueAtActivation && m.ShortfallFor(booking.AmountPaid) > 0);
+        var dueAtActivation = schedule.Milestones(booking, clock.UtcNow).Any(m => m.Kind != MilestoneKind.Deposit && m.DueAtActivation && m.ShortfallFor(booking.AmountPaid) > 0);
         var sent = await SendForBookingAsync(EmailTemplateKey.BookingConfirmed, booking, toStaff: false, amountDue, null, dueAtActivation, ct);
         if (sent)
         {
@@ -329,7 +329,7 @@ public sealed class BookingNotifier
 
     private EmailValue ScheduleList(Booking booking, decimal amountDue, bool balanceDueAtActivation, string link)
     {
-        var items = schedule.Milestones(booking)
+        var items = schedule.Milestones(booking, clock.UtcNow)
             .Select(m =>
             {
                 var shortfall = m.ShortfallFor(booking.AmountPaid);

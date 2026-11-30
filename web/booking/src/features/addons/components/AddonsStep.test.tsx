@@ -8,6 +8,7 @@ import { AddonsStepInApp } from '@/testing/steps';
 import { setSmallScreen } from '@/testing/screen-size';
 
 const itemFor = (name: string) => screen.getByText(name).closest('li')!;
+const quantityOf = (name: string) => within(itemFor(name)).getByLabelText(`Quantity of ${name}`);
 
 describe('Add-ons step', () => {
   it('shows the remaining capacity and caps the quantity', async () => {
@@ -15,11 +16,66 @@ describe('Add-ons step', () => {
     expect(await screen.findByText('6 car spots remaining')).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(within(itemFor('Car parking')).getByRole('checkbox'));
-    const qty = within(itemFor('Car parking')).getByRole('spinbutton');
+    const qty = quantityOf('Car parking');
     expect(qty).toHaveAttribute('max', '6');
     await user.clear(qty);
     await user.type(qty, '9');
     expect(currentState().addons['car-parking']).toBe(6);
+    await user.tab();
+    expect(qty).toHaveValue(6);
+  });
+
+  it('keeps the number field\'s ± buttons on a desktop screen, and it can still be cleared', async () => {
+    renderWithBooking(<AddonsStepInApp />, filledState);
+    const user = userEvent.setup();
+    await screen.findByText('Ice');
+    await user.click(within(itemFor('Ice')).getByRole('checkbox'));
+    const qty = within(itemFor('Ice')).getByRole('spinbutton', { name: 'Quantity of Ice' });
+    expect(qty).toHaveAttribute('type', 'number');
+    expect(qty).toHaveAttribute('min', '1');
+    expect(qty).toHaveAttribute('max', '99');
+    await user.clear(qty);
+    expect(qty).toHaveValue(null);
+    await user.type(qty, '3');
+    expect(currentState().addons.ice).toBe(3);
+    await user.clear(qty);
+    await user.tab();
+    expect(qty).toHaveValue(1);
+  });
+
+  it('on a small screen the quantity is a numeric text field without ± buttons that can be cleared and any number typed, settling on blur', async () => {
+    setSmallScreen(true);
+    renderWithBooking(<AddonsStepInApp />, filledState);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('booking-price')).toHaveTextContent('$4,060.00'));
+    await user.click(within(itemFor('Ice')).getByRole('checkbox'));
+    const qty = within(itemFor('Ice')).getByRole('textbox', { name: 'Quantity of Ice' });
+    expect(qty).toHaveAttribute('inputmode', 'numeric');
+    expect(qty).toHaveValue('1');
+
+    await user.clear(qty);
+    expect(qty).toHaveValue('');
+    expect(screen.getByTestId('booking-price')).toHaveTextContent('$4,065.00'); // empty counts as 1
+    await user.type(qty, '12');
+    expect(qty).toHaveValue('12');
+    expect(currentState().addons.ice).toBe(12);
+    expect(screen.getByTestId('booking-price')).toHaveTextContent('$4,120.00');
+
+    await user.clear(qty);
+    await user.tab();
+    expect(qty).toHaveValue('1');
+    expect(currentState().addons.ice).toBe(1);
+
+    await user.clear(qty);
+    await user.type(qty, '0');
+    expect(qty).toHaveValue('0');
+    await user.tab();
+    expect(qty).toHaveValue('1');
+
+    await user.clear(qty);
+    await user.type(qty, '150');
+    await user.tab();
+    expect(qty).toHaveValue('99');
   });
 
   it('always shows the remaining figure with the unit label', async () => {
@@ -53,7 +109,7 @@ describe('Add-ons step', () => {
     await user.click(within(itemFor('Outboard motor')).getByRole('checkbox'));
     expect(screen.getByTestId('booking-price')).toHaveTextContent('$4,155.00');
     await user.click(within(itemFor('Ice')).getByRole('checkbox'));
-    fireEvent.change(within(itemFor('Ice')).getByRole('spinbutton'), { target: { value: '4' } });
+    fireEvent.change(quantityOf('Ice'), { target: { value: '4' } });
     expect(screen.getByTestId('booking-price')).toHaveTextContent('$4,175.00');
     expect(screen.queryByText('Excludes price-on-request add-ons')).not.toBeInTheDocument();
     await user.click(within(itemFor('Welcome hamper')).getByRole('checkbox'));

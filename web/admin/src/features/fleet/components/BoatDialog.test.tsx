@@ -40,3 +40,12 @@ describe('Boat dialog validation', () => {
     expect(writes()).toHaveLength(0);
   });
 });
+
+describe('Boat dialog add-ons', () => {
+  it("doesn't list the Miscellaneous add-on, which staff can add on every boat", async () => {
+    renderAdmin(<BoatDialog boat={boats[0]} onClose={() => {}} />);
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Add-ons' }));
+    expect(await screen.findByLabelText('Ice')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Miscellaneous/)).not.toBeInTheDocument();
+  });
+});

@@ -9,6 +9,8 @@ namespace BergerHarbour.Domain.Bookings;
 /// </summary>
 public sealed record AddonLine
 {
+    public const int MaxNameLength = 100;
+
     private AddonLine(string id, AddonId addonId, string nameSnapshot, int quantity, decimal? unitPrice)
     {
         Id = id;
@@ -43,5 +45,22 @@ public sealed record AddonLine
         }
 
         return new AddonLine(string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id, addonId, nameSnapshot, quantity, unitPrice);
+    }
+
+    /// <summary>The name staff type on a Miscellaneous add-on line: required, trimmed, at most 100 characters (decision 45).</summary>
+    public static string MiscellaneousName(string? name, string field)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            throw new DomainValidationException(field, "Required");
+        }
+
+        if (trimmed.Length > MaxNameLength)
+        {
+            throw new DomainValidationException(field, $"At most {MaxNameLength} characters.");
+        }
+
+        return trimmed;
     }
 }

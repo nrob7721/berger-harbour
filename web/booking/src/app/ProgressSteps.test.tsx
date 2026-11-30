@@ -124,6 +124,48 @@ describe('Progress steps', () => {
     expect(screen.queryByText('First name is required.')).not.toBeInTheDocument();
   });
 
+  it('an invalid mobile is kept, country and digits as typed, through Back or an earlier step, and rejected by the next Continue', async () => {
+    renderSteps({ ...filledState, step: 'summary', furthestStep: 'summary' });
+    const user = userEvent.setup();
+    await user.click(stepButton('2. Your details'));
+    await user.click(screen.getByRole('button', { name: /^Country code:/ }));
+    await user.type(screen.getByLabelText('Search countries'), 'Canada');
+    await user.click(screen.getByRole('option', { name: /Canada/ }));
+    await user.clear(screen.getByLabelText('Mobile'));
+    await user.type(screen.getByLabelText('Mobile'), '416 55');
+
+    await user.click(stepButton('1. Dates & boat'));
+    expect(currentState().step).toBe('dates');
+    await user.click(stepButton('2. Your details'));
+    expect(screen.getByLabelText('Mobile')).toHaveValue('416 55');
+    expect(screen.getByRole('button', { name: 'Country code: Canada +1' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(stepButton('2. Your details'));
+    expect(screen.getByLabelText('Mobile')).toHaveValue('416 55');
+    expect(screen.getByRole('button', { name: 'Country code: Canada +1' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Enter a valid mobile number for the selected country.')).toBeInTheDocument();
+    expect(currentState().step).toBe('details');
+    expect(draftUpdates()).toHaveLength(0);
+  });
+
+  it('a forward jump stops on Your details while the kept mobile is invalid', async () => {
+    renderSteps({ ...filledState, step: 'details', furthestStep: 'summary' });
+    const user = userEvent.setup();
+    await user.clear(screen.getByLabelText('Mobile'));
+    await user.type(screen.getByLabelText('Mobile'), '0412 34');
+    await user.click(stepButton('1. Dates & boat'));
+    await waitFor(() => expect(within(progress()).getAllByRole('button')).toHaveLength(3));
+    await user.click(stepButton('4. Summary'));
+    await waitFor(() => expect(currentState().step).toBe('details'));
+    expect(await screen.findByText('Enter a valid mobile number for the selected country.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mobile')).toHaveValue('0412 34');
+    expect(screen.getByRole('button', { name: 'Country code: Australia +61' })).toBeInTheDocument();
+    expect(draftUpdates()).toHaveLength(0);
+  });
+
   it('a forward jump from Dates & boat saves the details kept from Your details', async () => {
     renderSteps({ ...filledState, step: 'details', furthestStep: 'summary' });
     const user = userEvent.setup();

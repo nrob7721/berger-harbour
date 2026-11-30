@@ -192,7 +192,7 @@ public sealed class ApplicationHarness
         var r = new UpdateStaffBookingRequest(d.BoatId, d.PeriodType, d.StartDate, d.EndDate, d.NumberOfAdults, d.NumberOfChildren, d.CheckInTime,
             d.CheckOutTime, d.IsStandby, d.BookingComments, c is null ? s?.CustomerComments : c.Comments, d.HirePrice, d.Status, c?.Email ?? s?.Email,
             c?.FirstName ?? s?.FirstName, c?.LastName ?? s?.LastName, c?.Mobile ?? s?.MobileNumber, d.SecondaryMobile, c is null ? s?.Address : c.Address,
-            d.AddonLines.Select(l => new StaffAddonLineInput(l.Id, l.AddonId, l.Quantity, l.UnitPrice)).ToList(),
+            d.AddonLines.Select(l => new StaffAddonLineInput(l.Id, l.AddonId, l.Quantity, l.UnitPrice, l.Name)).ToList(),
             d.Payments.Select(p => new StaffPaymentInput(p.Id, p.Amount, Sydney.DateOf(p.PaidAt), p.Note)).ToList(), d.Version);
         return change is null ? r : change(r);
     }

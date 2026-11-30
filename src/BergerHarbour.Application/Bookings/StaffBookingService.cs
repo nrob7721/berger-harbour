@@ -329,7 +329,7 @@ public sealed class StaffBookingService
 
         var now = clock.UtcNow;
         var amount = schedule.AmountDueNow(booking, now);
-        var due = schedule.Milestones(booking)
+        var due = schedule.Milestones(booking, now)
             .Where(m => m.Kind != MilestoneKind.Deposit && m.ShortfallFor(booking.AmountPaid) > 0)
             .OrderBy(m => m.DueAt)
             .FirstOrDefault();
@@ -475,7 +475,7 @@ public sealed class StaffBookingService
         }
 
         var lines = new List<AddonLine>();
-        foreach (var input in lineInputs ?? [])
+        foreach (var (input, index) in (lineInputs ?? []).Select((l, i) => (l, i)))
         {
             var addon = reference.Addon(new AddonId(input.AddonId ?? string.Empty));
             if (addon is null)
@@ -485,7 +485,17 @@ public sealed class StaffBookingService
             }
 
             var existing = input.Id is null ? null : existingLines.FirstOrDefault(l => l.Id == input.Id);
-            var line = errors.Capture(() => AddonLine.Create(existing?.Id, addon.Id, existing?.NameSnapshot ?? addon.Name, input.Quantity, input.UnitPrice));
+
+            // A Miscellaneous line takes the name staff type; every other line keeps the add-on's name (§7.3).
+            var name = addon.IsMiscellaneous
+                ? errors.Capture(() => AddonLine.MiscellaneousName(input.Name, $"addonLines.{index}.name"))
+                : existing?.NameSnapshot ?? addon.Name;
+            if (name is null)
+            {
+                continue;
+            }
+
+            var line = errors.Capture(() => AddonLine.Create(existing?.Id, addon.Id, name, input.Quantity, input.UnitPrice));
             if (line is not null)
             {
                 lines.Add(line);
@@ -543,7 +553,7 @@ public sealed class StaffBookingService
         var frequent = customer is not null && b.ActivatedAt is { } anchor
             ? frequentFloaters.Evaluate(anchor, await bookings.ListByCustomerAsync(customer.Id, ct), b.Id)
             : FrequentFloaterResult.No;
-        var milestones = schedule.Milestones(b);
+        var milestones = schedule.Milestones(b, now);
         return new AdminBookingDetail(
             b.Id.Value, b.Reference?.Value, b.CreatedBy, b.IsStandby, b.Status, b.ActivatedAt, b.BoatId.Value, boat?.Name ?? string.Empty, b.PeriodType,
             b.StartDate, b.EndDate, b.NumberOfAdults, b.NumberOfChildren, StaffTimes.Format(b.CheckInTime), StaffTimes.Format(b.CheckOutTime),

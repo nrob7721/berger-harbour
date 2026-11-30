@@ -45,8 +45,52 @@ public class PaymentScheduleServiceTests
     [Fact]
     public void A_milestone_due_before_creation_is_due_at_creation()
     {
-        var m = schedule.Milestones(PaymentScheduleType.Standard, D("2026-11-30"), 1000, 4060, At("2026-11-09T00:00:00Z"));
+        var activatedAt = At("2026-11-09T00:00:00Z");
+        var m = schedule.Milestones(PaymentScheduleType.Standard, D("2026-11-30"), 1000, 4060, activatedAt);
         Assert.True(m[1].DueAtActivation);
+        Assert.Equal(activatedAt, m[1].DueAt);
+    }
+
+    [Fact]
+    public void A_staff_booking_made_on_1_september_for_25_september_has_its_balance_due_on_1_september()
+    {
+        var made = Sydney.InstantOf(D("2026-09-01"), new TimeOnly(10, 0));
+        var booking = TestBookings.Staff("2026-09-25", "2026-09-28", now: made);
+        var balance = schedule.Milestones(booking, made.AddDays(5)).Single(m => m.Kind == MilestoneKind.Balance);
+        Assert.Equal(made, balance.DueAt);
+        Assert.Equal(D("2026-09-01"), balance.DueDate);
+        Assert.True(balance.DueAtActivation);
+    }
+
+    [Fact]
+    public void Both_extended_milestones_falling_before_activation_are_due_at_activation()
+    {
+        var activatedAt = At("2026-10-01T00:00:00Z");
+        var m = schedule.Milestones(PaymentScheduleType.Extended, D("2026-12-21"), 1000, 8601, activatedAt);
+        Assert.Equal(activatedAt, m[1].DueAt);
+        Assert.Equal(activatedAt, m[2].DueAt);
+        Assert.True(m[1].DueAtActivation && m[2].DueAtActivation);
+    }
+
+    [Fact]
+    public void Only_the_milestones_before_activation_move_and_none_moves_earlier()
+    {
+        // Activated 100 days before check-in: the 120-day instalment moves to activation, the 90-day one stays.
+        var activatedAt = At("2026-09-12T00:00:00Z");
+        var m = schedule.Milestones(PaymentScheduleType.Extended, D("2026-12-21"), 1000, 8601, activatedAt);
+        Assert.Equal(activatedAt, m[1].DueAt);
+        Assert.Equal(D("2026-09-22"), m[2].DueDate);
+        Assert.False(m[2].DueAtActivation);
+    }
+
+    [Fact]
+    public void A_booking_that_is_not_Active_yet_is_anchored_at_now()
+    {
+        var hold = TestBookings.Hold("2026-12-01", "2026-12-04", TestBookings.Now.AddMinutes(40));
+        var later = TestBookings.Now.AddDays(3);
+        var balance = schedule.Milestones(hold, later).Single(m => m.Kind == MilestoneKind.Balance);
+        Assert.Equal(later, balance.DueAt);
+        Assert.True(balance.DueAtActivation);
     }
 
     [Fact]

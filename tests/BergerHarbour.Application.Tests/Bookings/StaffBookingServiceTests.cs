@@ -57,6 +57,57 @@ public class StaffBookingServiceTests
     }
 
     [Fact]
+    public async Task Miscellaneous_lines_are_saved_on_any_boat_with_their_typed_names()
+    {
+        h.Activate("misty-blue");
+        Assert.DoesNotContain(Domain.Settings.AddonId.Miscellaneous, h.Boat("misty-blue").AllowedAddonIds);
+        var saved = await h.Staff.CreateAsync(h.StaffRequest("2027-01-15", "2027-01-19", slug: "misty-blue", lines:
+        [
+            new StaffAddonLineInput(null, "miscellaneous", 1, 40, "  Sunday return fee "), new StaffAddonLineInput(null, "miscellaneous", 2, 15, "Late check-out"),
+            new StaffAddonLineInput(null, "ice", 1, 10, "Ignored name"),
+        ]));
+        var lines = saved.Booking.AddonLines;
+        Assert.Equal(["Sunday return fee", "Late check-out", "Ice"], lines.Select(l => l.Name));
+        Assert.Equal(4000m + 40m + 30m + 10m, saved.Booking.TotalPrice);
+
+        var misc = lines[0];
+        var updated = await h.Staff.UpdateAsync(saved.Booking.Id, UpdateRequest(saved.Booking, r => r with
+        {
+            AddonLines = [new StaffAddonLineInput(misc.Id, "miscellaneous", 1, 40, "Sunday return"), .. r.AddonLines!.Skip(1)],
+        }));
+        Assert.Equal("Sunday return", updated.Booking.AddonLines[0].Name);
+    }
+
+    [Theory]
+    [InlineData(null, "Required")]
+    [InlineData("   ", "Required")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789x", "At most 100 characters.")]
+    public async Task A_Miscellaneous_line_needs_a_name_of_at_most_100_characters(string? name, string message)
+    {
+        var e = await Assert.ThrowsAsync<DomainValidationException>(() => h.Staff.CreateAsync(h.StaffRequest("2027-01-15", "2027-01-19", lines:
+        [
+            new StaffAddonLineInput(null, "ice", 1, 10), new StaffAddonLineInput(null, "miscellaneous", 1, 40, name),
+        ])));
+        Assert.Equal([message], e.Errors.ByField["addonLines.1.name"]);
+    }
+
+    [Fact]
+    public async Task Changing_a_saved_bookings_boat_dates_or_period_type_leaves_its_prices_as_sent()
+    {
+        h.Activate("misty-blue");
+        var saved = await h.Staff.CreateAsync(h.StaffRequest("2027-03-08", "2027-03-12", type: PeriodType.Midweek, hire: 1234, lines:
+        [
+            new StaffAddonLineInput(null, "outboard-motor", 1, 50),
+        ]));
+        var updated = await h.Staff.UpdateAsync(saved.Booking.Id, UpdateRequest(saved.Booking, r => r with
+        {
+            BoatId = "misty-blue", PeriodType = PeriodType.Week, StartDate = D("2027-03-12"), EndDate = D("2027-03-19"),
+        }));
+        Assert.Equal(1234m, updated.Booking.HirePrice);
+        Assert.Equal(50m, updated.Booking.AddonLines.Single().UnitPrice);
+    }
+
+    [Fact]
     public async Task Addon_lines_new_edited_and_left_out_lines_are_saved_with_the_booking()
     {
         var saved = await h.Staff.CreateAsync(h.StaffRequest("2027-01-15", "2027-01-19", lines:

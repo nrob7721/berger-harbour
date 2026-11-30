@@ -16,10 +16,18 @@ export const boats: Boat[] = [
 ];
 
 export const addons: Addon[] = [
-  { id: 'ice', name: 'Ice', description: null, priceOnRequest: false, midweekPrice: 5, weekendPrice: 6, weekPrice: 7, quantityApplies: true, capacity: null, capacityUnitLabel: null, isActive: true, version: 1 },
-  { id: 'hamper', name: 'Welcome hamper', description: null, priceOnRequest: true, midweekPrice: null, weekendPrice: null, weekPrice: null, quantityApplies: false, capacity: null, capacityUnitLabel: null, isActive: true, version: 1 },
-  { id: 'car', name: 'Car parking', description: null, priceOnRequest: true, midweekPrice: null, weekendPrice: null, weekPrice: null, quantityApplies: true, capacity: 11, capacityUnitLabel: 'car spots', isActive: true, version: 1 },
+  { id: 'ice', name: 'Ice', description: null, priceOnRequest: false, midweekPrice: 5, weekendPrice: 6, weekPrice: 7, quantityApplies: true, capacity: null, capacityUnitLabel: null, isActive: true, isMiscellaneous: false, version: 1 },
+  { id: 'hamper', name: 'Welcome hamper', description: null, priceOnRequest: true, midweekPrice: null, weekendPrice: null, weekPrice: null, quantityApplies: false, capacity: null, capacityUnitLabel: null, isActive: true, isMiscellaneous: false, version: 1 },
+  { id: 'car', name: 'Car parking', description: null, priceOnRequest: true, midweekPrice: null, weekendPrice: null, weekPrice: null, quantityApplies: true, capacity: 11, capacityUnitLabel: 'car spots', isActive: true, isMiscellaneous: false, version: 1 },
+  {
+    id: 'miscellaneous', name: 'Miscellaneous', description: null, priceOnRequest: true, midweekPrice: null, weekendPrice: null, weekPrice: null,
+    quantityApplies: true, capacity: null, capacityUnitLabel: null, isActive: true, isMiscellaneous: true, version: 1,
+  },
 ];
+
+export interface QuoteBody { boatId: string; periodType: string; startDate: string; addonIds: string[] }
+
+const defaultQuote = (): { hirePrice: number | null } => ({ hirePrice: 4060 });
 
 export const customer: Customer = {
   id: 'c-1', firstName: 'Jane', lastName: 'Smith', email: 'jane@example.com', mobile: '+61412345678', address: null,
@@ -53,12 +61,15 @@ export const api = {
   timeline: emptyTimeline as Timeline,
   lookups: {} as Record<string, { customer: Customer; frequentFloater: { isFrequentFloater: boolean; otherBookingCount: number } }>,
   saveDelay: 20,
+  /** The hire price `POST /api/bookings/quote` returns for a body. */
+  quote: defaultQuote as (body: QuoteBody) => { hirePrice: number | null },
   reset() {
     this.calls = [];
     this.booking = detail();
     this.timeline = emptyTimeline;
     this.lookups = {};
     this.saveDelay = 20;
+    this.quote = defaultQuote;
   },
 };
 
@@ -83,7 +94,8 @@ export const server = setupServer(
   http.get('*/api/bookings/:id', async ({ request }) => { await record(request); return HttpResponse.json(api.booking); }),
   http.post('*/api/bookings/quote', async ({ request }) => {
     await record(request);
-    return HttpResponse.json({ hirePrice: 4060, addonPrices: [] });
+    const body = (await request.clone().json()) as QuoteBody;
+    return HttpResponse.json({ ...api.quote(body), addonPrices: [] });
   }),
   http.get('*/api/customers/by-email', async ({ request }) => {
     await record(request);

@@ -245,7 +245,8 @@ export function BoatDialog({ boat, onClose }: { boat: Boat | null; onClose: () =
           <div role="tabpanel" id={id('panel-addons')} aria-labelledby={id('tab-addons')} hidden={tab !== 'addons'}>
             <p className={styles.muted}>Add-ons offered for this boat.</p>
             <ul className={styles.addonList}>
-              {addons.data?.map((a) => (
+              {/* The Miscellaneous add-on isn't listed: staff can add it on every boat (§7.3). */}
+              {addons.data?.filter((a) => !a.isMiscellaneous).map((a) => (
                 <li key={a.id}>
                   <label><input type="checkbox" value={a.id} {...register('allowedAddonIds')} /> {a.name}{a.isActive ? '' : ' (inactive)'}</label>
                 </li>

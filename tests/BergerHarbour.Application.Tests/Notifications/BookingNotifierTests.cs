@@ -1,3 +1,4 @@
+using BergerHarbour.Application.Bookings.Dtos;
 using BergerHarbour.Application.Notifications;
 using BergerHarbour.Application.Tests.Support;
 using BergerHarbour.Domain.Settings;
@@ -43,6 +44,22 @@ public class BookingNotifierTests
         h.Db.Templates.Save(template);
         await h.Staff.CreateAsync(h.StaffRequest("2027-01-15", "2027-01-19", lastName: "O'Brien <b>", hire: 12345));
         Assert.Equal("John O&#39;Brien &lt;b&gt;|15/01/2027|11am – 2pm AEDT/NSW|8am AEDT/NSW|$12,345.00", h.Emails.Sent.Single().HtmlBody);
+    }
+
+    [Fact]
+    public async Task Requested_addons_list_Miscellaneous_lines_last_under_their_typed_names()
+    {
+        var template = h.Db.Templates.Get(EmailTemplateKey.BookingConfirmed)!;
+        template.Update("{{BoatName}}", "{{RequestedAddons}}", EmailPlaceholders.Known);
+        h.Db.Templates.Save(template);
+        await h.Staff.CreateAsync(h.StaffRequest("2027-01-15", "2027-01-19", lines:
+        [
+            new StaffAddonLineInput(null, "miscellaneous", 1, 40, "Sunday return fee"), new StaffAddonLineInput(null, "outboard-motor", 1, 95),
+            new StaffAddonLineInput(null, "ice", 2, 10),
+        ]));
+        Assert.Equal(
+            "<ul><li>Ice × 2 — $20.00</li><li>Outboard motor × 1 — $95.00</li><li>Sunday return fee × 1 — $40.00</li></ul>",
+            System.Net.WebUtility.HtmlDecode(h.Emails.Sent.Single().HtmlBody));
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public class BookingTests
         hold.ActivateFromDeposit(Now.AddDays(2));
         Assert.Equal(BookingStatus.Active, hold.Status);
         Assert.Equal(Now.AddDays(2), hold.ActivatedAt);
-        Assert.Equal(Now.AddDays(2), hold.ActivationAnchor);
+        Assert.Equal(Now.AddDays(2), hold.ActivationAnchor(Now));
         Assert.Equal(BookingCreator.Customer, hold.CreatedBy);
     }
 

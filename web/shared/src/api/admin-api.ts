@@ -1360,6 +1360,7 @@ export interface components {
             capacity: null | number;
             capacityUnitLabel: null | string;
             isActive: boolean;
+            isMiscellaneous: boolean;
             /** Format: int32 */
             version: number;
         };
@@ -1755,6 +1756,7 @@ export interface components {
             quantity: number;
             /** Format: double */
             unitPrice: null | number;
+            name: null | string;
         };
         StaffPaymentInput: {
             id: null | string;

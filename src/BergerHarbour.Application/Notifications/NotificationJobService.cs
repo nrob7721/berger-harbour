@@ -128,7 +128,7 @@ public sealed class NotificationJobService
     private async Task<int> SendDueAsync(Booking booking, DateTimeOffset now, CancellationToken ct)
     {
         var sent = 0;
-        foreach (var m in schedule.Milestones(booking).Where(m => m.Kind != MilestoneKind.Deposit))
+        foreach (var m in schedule.Milestones(booking, now).Where(m => m.Kind != MilestoneKind.Deposit))
         {
             var shortfall = m.ShortfallFor(booking.AmountPaid);
             if (shortfall <= 0m)
@@ -137,7 +137,7 @@ public sealed class NotificationJobService
             }
 
             var reminderAt = schedule.ReminderAt(m);
-            if (now >= m.DueAt && m.DueAt > booking.ActivationAnchor)
+            if (now >= m.DueAt && m.DueAt > booking.ActivationAnchor(now))
             {
                 if (await notifier.SendPaymentDueAsync(booking, shortfall, m.DueDate, NotificationKeys.PaymentDue(m.Kind), ct))
                 {
@@ -151,7 +151,7 @@ public sealed class NotificationJobService
                     sent++;
                 }
             }
-            else if (now >= reminderAt && now < m.DueAt && reminderAt > booking.ActivationAnchor
+            else if (now >= reminderAt && now < m.DueAt && reminderAt > booking.ActivationAnchor(now)
                 && await notifier.SendPaymentDueAsync(booking, shortfall, m.DueDate, NotificationKeys.PaymentDueReminder(m.Kind), ct))
             {
                 sent++;

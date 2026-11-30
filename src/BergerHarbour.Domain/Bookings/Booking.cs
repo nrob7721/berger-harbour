@@ -120,10 +120,10 @@ public sealed class Booking : AggregateRoot
     public bool IsHold => Status == BookingStatus.PendingPayment;
 
     /// <summary>
-    /// The instant payment emails and "already due" are measured from (§7.6): when the booking became Active, or its
-    /// creation while it isn't Active yet.
+    /// The booking's activation (§7.6), which payment milestones are never due before and payment emails are measured from:
+    /// when the booking became Active, or <paramref name="now"/> while it isn't Active yet (a hold or an Expired booking).
     /// </summary>
-    public DateTimeOffset ActivationAnchor => ActivatedAt ?? CreatedDate;
+    public DateTimeOffset ActivationAnchor(DateTimeOffset now) => ActivatedAt ?? now;
 
     /// <summary>
     /// The online checkout amount, min(deposit, hire price). Also the least the payments on an Expired booking must total

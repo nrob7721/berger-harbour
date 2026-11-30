@@ -73,6 +73,21 @@ export function newBookingPeriod(day: IsoDate): { periodType: 'Midweek' | 'Weeke
   return { periodType, startDate: stay.start, endDate: stay.end };
 }
 
+/** The built-in Miscellaneous add-on's fixed id (decision 45). */
+export const MISCELLANEOUS_ADDON_ID = 'miscellaneous';
+export const MISCELLANEOUS_NAME_PLACEHOLDER = 'e.g. Sunday return fee';
+export const MISCELLANEOUS_NAME_MAX = 100;
+
+export const isMiscellaneous = (addonId: string) => addonId === MISCELLANEOUS_ADDON_ID;
+
+/** The rule for a Miscellaneous line's name (§7.3): required and at most 100 characters once trimmed. Returns the error, or null. */
+export function miscellaneousNameError(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Required';
+  if (trimmed.length > MISCELLANEOUS_NAME_MAX) return `At most ${MISCELLANEOUS_NAME_MAX} characters.`;
+  return null;
+}
+
 /** A new line's unit price: the add-on's price for the period type; empty for price on request and LongWeekend/Custom. */
 export function settingsPrice(addon: Addon | undefined, periodType: PeriodType): number | null {
   if (!addon || addon.priceOnRequest) return null;

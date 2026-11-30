@@ -6,6 +6,31 @@ namespace BergerHarbour.Domain.Tests.Settings;
 public class AddonDefinitionTests
 {
     [Fact]
+    public void The_Miscellaneous_addon_is_price_on_request_per_quantity_active_and_last()
+    {
+        var misc = AddonDefinition.CreateMiscellaneous();
+        Assert.Equal(AddonId.Miscellaneous, misc.Id);
+        Assert.Equal("miscellaneous", misc.Id.Value);
+        Assert.Equal("Miscellaneous", misc.Name);
+        Assert.True(misc.IsMiscellaneous && misc.PriceOnRequest && misc.QuantityApplies && misc.IsActive);
+        Assert.False(misc.HasCapacity);
+        Assert.Equal(int.MaxValue, misc.SortOrder);
+        Assert.Null(misc.PriceFor(PeriodType.Week));
+    }
+
+    [Fact]
+    public void The_Miscellaneous_addon_cant_be_updated_deactivated_or_moved()
+    {
+        var misc = AddonDefinition.CreateMiscellaneous();
+        Assert.Throws<BusinessRuleException>(() => misc.Update("Other", null, false, new AddonPrices(1, 1, 1), false, null, null, true));
+        Assert.Throws<BusinessRuleException>(misc.Deactivate);
+        Assert.Throws<BusinessRuleException>(() => misc.MoveTo(0));
+        Assert.Equal("Miscellaneous", misc.Name);
+        Assert.True(misc.IsActive);
+        Assert.Equal(int.MaxValue, misc.SortOrder);
+    }
+
+    [Fact]
     public void Price_on_request_clears_the_prices()
     {
         var addon = AddonDefinition.Create(AddonId.New(), "Hamper", null, true, new AddonPrices(10, 20, 30), false, null, null, 0);

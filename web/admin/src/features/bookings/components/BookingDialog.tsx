@@ -22,8 +22,8 @@ import { api, keys } from '@/lib/api';
 import type { BookingDetail, CustomerLookup } from '@/lib/types';
 import { addressSchema, toAddressForm, toAddressRequest, type AddressForm } from '@/utils/address';
 import {
-  changeoverWarnings, checkoutAmount, defaultEndDate, guestWarnings, newBookingPeriod, parseTime24, PERIOD_TYPES, TIME_ERROR, type LineForm,
-  type PaymentForm,
+  changeoverWarnings, checkoutAmount, defaultEndDate, guestWarnings, isMiscellaneous, miscellaneousNameError, newBookingPeriod, parseTime24,
+  PERIOD_TYPES, TIME_ERROR, type LineForm, type PaymentForm,
 } from '../utils/bookingForm';
 import { AddonLinesSection } from './AddonLinesSection';
 import { PaymentsSection } from './PaymentsSection';
@@ -60,6 +60,10 @@ const schema = z.object({
   addonLines: z.array(z.object({
     id: z.string().nullable(), addonId: z.string(), name: z.string(),
     quantity: z.number({ message: 'Enter a quantity.' }).int().min(1, 'At least 1.'), unitPrice: optionalNumber.refine((v) => v === null || v >= 0, "Can't be negative."),
+  }).superRefine((line, ctx) => {
+    // A Miscellaneous line's name is typed by staff: required, at most 100 characters (§7.3).
+    const error = isMiscellaneous(line.addonId) ? miscellaneousNameError(line.name) : null;
+    if (error) ctx.addIssue({ code: 'custom', path: ['name'], message: error });
   })),
   payments: z.array(z.object({ id: z.string().nullable(), amount: z.number(), date: z.string(), note: z.string(), method: z.enum(['Stripe', 'Manual']) })),
 })
@@ -162,17 +166,6 @@ function BookingForm({ detail, initial, onClose, title }: { detail: BookingDetai
     if (boats.data) setValue('boatId', getValues('boatId'));
   }, [boats.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // New bookings: pre-fill the hire price from the rate table while it is still empty.
-  const prefill = useQuery({
-    queryKey: ['prefill', values.boatId, values.periodType, values.startDate],
-    queryFn: () => api.quote({ boatId: values.boatId, periodType: values.periodType, startDate: values.startDate, addonIds: [] }),
-    enabled: isNew && !!values.boatId && !!values.startDate && values.periodType !== 'Custom',
-  });
-  useEffect(() => {
-    if (isNew && prefill.data?.hirePrice !== undefined && prefill.data.hirePrice !== null && getValues('hirePrice') === null)
-      setValue('hirePrice', prefill.data.hirePrice, { shouldDirty: true });
-  }, [prefill.data]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Same-day changeover clashes only matter with custom times.
   const checkIn = parseTime24(values.checkInTime) ?? values.checkInTime;
   const checkOut = parseTime24(values.checkOutTime) ?? values.checkOutTime;
@@ -248,7 +241,9 @@ function BookingForm({ detail, initial, onClose, title }: { detail: BookingDetai
         bookingComments: v.bookingComments || null, customerComments: v.customerComments || null, hirePrice: v.hirePrice,
         email: v.email.trim(), firstName: v.firstName.trim(), lastName: v.lastName.trim(), mobile: v.mobile || null, secondaryMobile: v.secondaryMobile || null,
         address: toAddressRequest(v.address),
-        addonLines: v.addonLines.map((l) => ({ id: l.id, addonId: l.addonId, quantity: l.quantity, unitPrice: l.unitPrice })),
+        addonLines: v.addonLines.map((l) => ({
+          id: l.id, addonId: l.addonId, name: isMiscellaneous(l.addonId) ? l.name.trim() : null, quantity: l.quantity, unitPrice: l.unitPrice,
+        })),
         payments: v.payments.map((p) => ({ id: p.id, amount: p.amount, date: p.date, note: p.note || null })),
       };
       return isNew ? api.createBooking(common) : api.updateBooking(detail!.id, { ...common, status: v.status, version: detail!.version });
@@ -271,7 +266,9 @@ function BookingForm({ detail, initial, onClose, title }: { detail: BookingDetai
     onError: (e) => {
       // Payment errors (e.g. a part-payment on an Expired booking) show in the Payments section.
       setPaymentsError(e instanceof ApiError ? (e.errors.payments?.[0] ?? null) : null);
-      const unmatched = applyServerErrors(e, setError, FIELDS, { boatId: 'boatId', hirePrice: 'hirePrice' })
+      // A Miscellaneous line's name error comes back as `addonLines.{index}.name`.
+      const lineNames = Object.fromEntries(getValues('addonLines').map((_, i) => [`addonLines.${i}.name`, `addonLines.${i}.name`]));
+      const unmatched = applyServerErrors(e, setError, FIELDS, { boatId: 'boatId', hirePrice: 'hirePrice', ...lineNames })
         .filter((m) => !(e instanceof ApiError && e.errors.payments?.includes(m)));
       const mapped = e instanceof ApiError && Object.keys(e.errors).length > 0 && unmatched.length === 0;
       setFormError(mapped ? 'Please fix the highlighted fields.' : (unmatched[0] ?? errorMessage(e)));

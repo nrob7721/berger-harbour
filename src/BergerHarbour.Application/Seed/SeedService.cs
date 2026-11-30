@@ -145,6 +145,13 @@ public sealed class SeedService
             existingAddons = await addons.ListAsync(ct);
         }
 
+        // The Miscellaneous add-on must always exist (decision 45), so it is created whenever it is missing.
+        if (!existingAddons.Any(a => a.IsMiscellaneous))
+        {
+            await addons.SaveAsync(AddonDefinition.CreateMiscellaneous(), ct);
+            existingAddons = await addons.ListAsync(ct);
+        }
+
         var existingTemplates = (await templates.ListAsync(ct)).Select(t => t.Key).ToHashSet();
         foreach (var (key, subject, body) in DefaultEmailTemplates.All.Where(t => !existingTemplates.Contains(t.Key)))
         {
@@ -152,7 +159,7 @@ public sealed class SeedService
         }
 
         var existingBoats = (await boats.ListAsync(ct)).Select(b => b.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var allAddonIds = existingAddons.Select(a => a.Id).ToList();
+        var allAddonIds = existingAddons.Where(a => !a.IsMiscellaneous).Select(a => a.Id).ToList();
         foreach (var seed in Boats.Where(b => !existingBoats.Contains(b.Slug)))
         {
             var boat = Boat.Create(new BoatId(seed.Slug), seed.ToDetails(allAddonIds), clock.UtcNow);

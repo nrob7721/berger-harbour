@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import type { CountryCode } from 'libphonenumber-js/max';
-import { countries, splitNumber, toE164 } from '../../utils/phone';
+import { countries, splitNumber, toE164, unvalidatedNumber } from '../../utils/phone';
 import styles from './MobileInput.module.css';
 
 export interface MobileInputProps {
@@ -17,9 +17,24 @@ export interface MobileInputProps {
   'aria-describedby'?: string;
 }
 
+/**
+ * The country chosen for each unvalidated value an input emitted (several countries share a calling code), so an input mounted
+ * again with that value, e.g. when the customer comes back to Your details, shows the country and digits exactly as typed.
+ */
+const typedCountries = new Map<string, CountryCode>();
+const MAX_TYPED_COUNTRIES = 100;
+
+function rememberCountry(value: string, country: CountryCode) {
+  typedCountries.delete(value);
+  typedCountries.set(value, country);
+  if (typedCountries.size > MAX_TYPED_COUNTRIES) typedCountries.delete(typedCountries.keys().next().value!);
+}
+
+const split = (value: string | null | undefined) => splitNumber(value, typedCountries.get(value ?? ''));
+
 /** A mobile number with a searchable country code selector, defaulting to Australia (+61). */
 export function MobileInput({ id, value, onChange, onBlur, ref, disabled, invalid, ...aria }: MobileInputProps) {
-  const initial = useMemo(() => splitNumber(value), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const initial = useMemo(() => split(value), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [country, setCountry] = useState<CountryCode>(initial.country);
   const [national, setNational] = useState(initial.national);
   const [open, setOpen] = useState(false);
@@ -31,7 +46,7 @@ export function MobileInput({ id, value, onChange, onBlur, ref, disabled, invali
   // Follow outside changes (e.g. a customer lookup pre-filling the number).
   useEffect(() => {
     if ((value ?? '') === lastEmitted.current) return;
-    const s = splitNumber(value);
+    const s = split(value);
     setCountry(s.country);
     setNational(s.national);
     lastEmitted.current = value ?? '';
@@ -54,7 +69,9 @@ export function MobileInput({ id, value, onChange, onBlur, ref, disabled, invali
 
   const emit = (nextCountry: CountryCode, nextNational: string) => {
     const digits = nextNational.trim();
-    const out = digits === '' ? '' : (toE164(digits, nextCountry) ?? `+${all.find((c) => c.code === nextCountry)?.callingCode ?? ''} ${digits}`);
+    const valid = digits === '' ? '' : toE164(digits, nextCountry);
+    const out = valid ?? unvalidatedNumber(nextCountry, digits);
+    if (valid === null) rememberCountry(out, nextCountry);
     lastEmitted.current = out;
     onChange(out);
   };

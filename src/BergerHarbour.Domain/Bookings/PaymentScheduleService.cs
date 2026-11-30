@@ -25,9 +25,14 @@ public sealed class PaymentScheduleService
     public PaymentScheduleType ScheduleFor(StayRange stay, IEnumerable<BlockedPeriod> blockedPeriods) =>
         blockedPeriods.Any(p => p.UsesExtendedPaymentSchedule && p.Overlaps(stay)) ? PaymentScheduleType.Extended : PaymentScheduleType.Standard;
 
-    public IReadOnlyList<PaymentMilestone> Milestones(Booking booking) =>
-        Milestones(booking.PaymentSchedule, booking.StartDate, booking.DepositAmount, booking.TotalPrice, booking.ActivationAnchor);
+    /// <summary>The booking's milestones, never due before its activation (<c>ActivatedAt</c>, or <paramref name="now"/> before it is Active).</summary>
+    public IReadOnlyList<PaymentMilestone> Milestones(Booking booking, DateTimeOffset now) =>
+        Milestones(booking.PaymentSchedule, booking.StartDate, booking.DepositAmount, booking.TotalPrice, booking.ActivationAnchor(now));
 
+    /// <summary>
+    /// The milestones for a stay activated at <paramref name="activatedAt"/> (now for a quote). A milestone that would fall due
+    /// before activation is due at activation instead (decision 47).
+    /// </summary>
     public IReadOnlyList<PaymentMilestone> Milestones(
         PaymentScheduleType schedule, DateOnly startDate, decimal depositAmount, decimal totalPrice, DateTimeOffset activatedAt)
     {
@@ -60,7 +65,7 @@ public sealed class PaymentScheduleService
     /// The largest shortfall among milestones whose reminder window has opened; when there is none, the amount owing.
     /// </summary>
     public decimal AmountDueNow(Booking booking, DateTimeOffset now) =>
-        AmountDueNow(Milestones(booking), booking.AmountPaid, booking.AmountOwing, now);
+        AmountDueNow(Milestones(booking, now), booking.AmountPaid, booking.AmountOwing, now);
 
     public decimal AmountDueNow(IReadOnlyList<PaymentMilestone> milestones, decimal amountPaid, decimal amountOwing, DateTimeOffset now)
     {
@@ -72,6 +77,9 @@ public sealed class PaymentScheduleService
         return shortfalls.Count == 0 ? amountOwing : Math.Min(shortfalls.Max(), amountOwing);
     }
 
-    private static PaymentMilestone Milestone(MilestoneKind kind, string label, decimal required, DateTimeOffset due, DateTimeOffset activatedAt) =>
-        new(kind, label, required, due, Sydney.DateOf(due), due <= activatedAt);
+    private static PaymentMilestone Milestone(MilestoneKind kind, string label, decimal required, DateTimeOffset scheduled, DateTimeOffset activatedAt)
+    {
+        var due = scheduled < activatedAt ? activatedAt : scheduled;
+        return new(kind, label, required, due, Sydney.DateOf(due), due <= activatedAt);
+    }
 }
